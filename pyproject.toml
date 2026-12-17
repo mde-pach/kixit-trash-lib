@@ -25,3 +25,6 @@ dev = ["pytest>=8", "coverage>=7.6", "hypothesis>=6.100", "ruff>=0.8", "mypy>=1.
 [build-system]
 requires = ["uv_build>=0.9,<0.12"]
 build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

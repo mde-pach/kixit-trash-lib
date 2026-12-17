@@ -4,6 +4,7 @@ permissions: {contents: read}
 jobs:
   test:
     strategy:
+      fail-fast: false
       matrix: {runner: [ubuntu-latest, ubuntu-slim, ubuntu-24.04-arm]}
     runs-on: ${{ matrix.runner }}
     env: {UV_PYTHON: "3.13", UV_PYTHON_PREFERENCE: only-managed}
