@@ -4,10 +4,12 @@ on:
     inputs:
       mode: {type: choice, options: [none, setup-uv, setup-uv-prune, setup-uv-prune-python], default: none}
       python: {type: string, default: "3.13"}
+      dir: {type: string, default: "."}
 permissions: {contents: read}
 jobs:
   sync-test:
     runs-on: ubuntu-latest
+    defaults: {run: {working-directory: "${{ inputs.dir }}"}}
     env: {UV_PYTHON: "${{ inputs.python }}", UV_PYTHON_PREFERENCE: only-managed}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -17,7 +19,8 @@ jobs:
           enable-cache: ${{ inputs.mode != 'none' }}
           prune-cache: ${{ startsWith(inputs.mode, 'setup-uv-prune') }}
           cache-python: ${{ inputs.mode == 'setup-uv-prune-python' }}
-          cache-suffix: ${{ inputs.mode }}
+          cache-suffix: ${{ inputs.mode }}-${{ inputs.dir == '.' && 'light' || 'heavy' }}
+          working-directory: ${{ inputs.dir }}
       - name: python install
         run: uv python install
       - name: sync
