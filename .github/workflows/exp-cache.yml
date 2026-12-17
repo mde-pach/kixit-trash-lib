@@ -19,11 +19,18 @@ jobs:
           enable-cache: ${{ inputs.mode != 'none' }}
           prune-cache: ${{ startsWith(inputs.mode, 'setup-uv-prune') }}
           cache-python: ${{ inputs.mode == 'setup-uv-prune-python' }}
-          cache-suffix: ${{ inputs.mode }}-${{ inputs.dir == '.' && 'light' || 'heavy' }}
+          cache-suffix: ${{ inputs.mode }}-${{ inputs.dir }}
           working-directory: ${{ inputs.dir }}
+      - name: system libraries
+        if: inputs.dir == 'compiled'
+        run: sudo apt-get install -y -qq default-libmysqlclient-dev pkg-config
+      - name: list pythons
+        run: uv python list --only-downloads | grep -E 'cpython-3\.1[5-7]' | head
       - name: python install
         run: uv python install
       - name: sync
-        run: uv sync --locked
+        run: uv sync --locked -v 2>&1 | grep -E 'Built|Prepared|Installed|Building' || true
+      - name: sync check
+        run: uv sync --locked --check
       - name: test
         run: uv run --no-sync pytest -q
