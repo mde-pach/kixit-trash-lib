@@ -1,0 +1,37 @@
+name: exp-matrix
+on:
+  workflow_dispatch:
+    inputs:
+      shape: {type: choice, options: [jobs, single], default: jobs}
+permissions: {contents: read}
+env: {UV_PYTHON_PREFERENCE: only-managed}
+jobs:
+  per-python:
+    if: inputs.shape == 'jobs'
+    strategy:
+      matrix: {python: ["3.11", "3.12", "3.13", "3.14", "3.15"]}
+    runs-on: ubuntu-latest
+    env: {UV_PYTHON: "${{ matrix.python }}"}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: {enable-cache: false}
+      - name: sync
+        run: uv sync --locked
+      - name: test
+        run: uv run --no-sync pytest -q
+  all-pythons:
+    if: inputs.shape == 'single'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: {enable-cache: false}
+      - name: sync and test every python
+        run: |
+          for py in 3.11 3.12 3.13 3.14 3.15; do
+            UV_PROJECT_ENVIRONMENT=".venv-$py" uv sync --locked --python "$py" -q
+            UV_PROJECT_ENVIRONMENT=".venv-$py" uv run --no-sync --python "$py" pytest -q
+          done

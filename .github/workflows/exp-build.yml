@@ -1,0 +1,34 @@
+name: exp-build
+on:
+  workflow_dispatch:
+permissions: {contents: read}
+jobs:
+  hynek:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: hynek/build-and-inspect-python-package@e7d5077de57461d2fc2b65971ed2dbd3153c1d03 # v3.0.2
+  plain:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: {enable-cache: false}
+      - name: build
+        run: uv build
+      - name: checks
+        run: |
+          uvx twine check --strict dist/*
+          uvx check-wheel-contents dist/*.whl
+      - name: smoke
+        run: |
+          uv venv /tmp/smoke -q
+          uv pip install -q --python /tmp/smoke dist/*.whl
+          /tmp/smoke/bin/python -c "import trashlib"
+          /tmp/smoke/bin/trashlib
+  empty:
+    runs-on: ubuntu-latest
+    steps:
+      - run: "true"
