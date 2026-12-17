@@ -28,3 +28,4 @@ jobs:
           path: central
           persist-credentials: false
       - run: echo "RESULT central checkout HEAD=$(git -C central rev-parse HEAD) has rw-probe=$(test -f central/.github/workflows/rw-probe.yml && echo yes)"
+# v0.2.0
