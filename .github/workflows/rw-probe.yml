@@ -1,0 +1,30 @@
+name: rw-probe
+on:
+  workflow_call:
+    inputs:
+      note: {type: string, default: ""}
+permissions: {contents: read}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    cache-mode: read
+    steps:
+      - name: where am I running from
+        env:
+          WF_REPO: ${{ job.workflow_repository }}
+          WF_SHA: ${{ job.workflow_sha }}
+          WF_REF: ${{ job.workflow_ref }}
+          CALLER: ${{ github.repository }}
+          CALLER_WF_SHA: ${{ github.workflow_sha }}
+        run: |
+          echo "RESULT job.workflow_repository=$WF_REPO job.workflow_sha=$WF_SHA job.workflow_ref=$WF_REF"
+          echo "RESULT caller github.repository=$CALLER github.workflow_sha=$CALLER_WF_SHA"
+          echo "RESULT ACTIONS_CACHE_MODE=${ACTIONS_CACHE_MODE:-unset}"
+      - name: fetch the central repo at the exact commit of this workflow
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: central
+          persist-credentials: false
+      - run: echo "RESULT central checkout HEAD=$(git -C central rev-parse HEAD) has rw-probe=$(test -f central/.github/workflows/rw-probe.yml && echo yes)"
