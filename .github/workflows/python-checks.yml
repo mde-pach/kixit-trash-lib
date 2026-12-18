@@ -1,0 +1,225 @@
+# Central checks for a pure-Python library: lint, types, and tests on every Python × OS
+# the project's classifiers claim. Called from the library's ci.yml, pinned to a commit.
+name: python-checks
+on:
+  workflow_call:
+    inputs:
+      pythons:
+        description: JSON list of Python versions to test instead of the classifiers' ones
+        type: string
+        default: ""
+      compose-file:
+        description: compose file started before the tests
+        type: string
+        default: ""
+      docker:
+        description: "'true' when the tests start containers themselves (Testcontainers)"
+        type: string
+        default: ""
+      services:
+        description: 'JSON {name: {image, ports, env, options}} of containers started before the tests'
+        type: string
+        default: ""
+      setup:
+        description: command run before the tests
+        type: string
+        default: ""
+
+permissions: {}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    permissions: {contents: read}
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      newest: ${{ steps.plan.outputs.newest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false, sparse-checkout: pyproject.toml, sparse-checkout-cone-mode: false}
+      - id: plan
+        env:
+          PYTHONS: ${{ inputs.pythons }}
+        run: |
+          python3 - <<'EOF'
+          import json, os, re, tomllib
+          classifiers = tomllib.load(open("pyproject.toml", "rb"))["project"].get("classifiers", [])
+          pythons = json.loads(os.environ["PYTHONS"]) if os.environ["PYTHONS"] else sorted(
+              {m[1] for c in classifiers if (m := re.fullmatch(r"Programming Language :: Python :: (3\.\d+)", c))},
+              key=lambda v: int(v.split(".")[1]),
+          )
+          if not pythons:
+              raise SystemExit("::error::No 'Programming Language :: Python :: 3.x' classifiers in pyproject.toml")
+          systems = {"linux": "Operating System :: POSIX :: Linux", "windows": "Operating System :: Microsoft :: Windows",
+                     "macos": "Operating System :: MacOS"}
+          if "Operating System :: OS Independent" in classifiers:
+              oses = list(systems)
+          else:
+              oses = [o for o, c in systems.items() if any(x.startswith(c) for x in classifiers)] or ["linux"]
+          runner = {"linux": "ubuntu-latest", "windows": "windows-latest", "macos": "macos-latest"}
+          include = [{"os": o, "runner": runner[o], "python": p} for o in oses for p in pythons]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"matrix={json.dumps({'include': include})}\nnewest={pythons[-1]}\n")
+          print(f"Testing Python {', '.join(pythons)} on {', '.join(oses)}")
+          EOF
+
+  lint:
+    needs: plan
+    runs-on: ubuntu-latest
+    permissions: {contents: read}
+    env:
+      UV_PYTHON: ${{ needs.plan.outputs.newest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-suffix: lint
+          prune-cache: true
+          save-cache: ${{ github.event_name != 'pull_request' }}
+      - name: Use the lock file when there is one
+        run: if [ -f uv.lock ]; then echo UV_LOCKED=1 >> "$GITHUB_ENV"; fi
+      - name: ruff check
+        run: uv run --with ruff ruff check --output-format=github .
+      - name: ruff format
+        if: ${{ !cancelled() }}
+        run: uv run --with ruff ruff format --check .
+      - name: ty
+        if: ${{ !cancelled() }}
+        run: uv run --with ty ty check --output-format=github
+
+  tests:
+    needs: plan
+    name: tests (${{ matrix.python }}, ${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    permissions: {contents: read}
+    defaults:
+      run: {shell: bash}
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+      CONTAINERS: ${{ inputs.compose-file != '' || inputs.services != '' || inputs.docker != '' }}
+    steps:
+      # Containers run on every OS: Linux uses the runner's Docker; macOS and Windows get a Linux
+      # engine on the same runner (macOS: an emulated VM, Windows: WSL2) that the tests reach on
+      # localhost, so docker, compose and Testcontainers work unchanged.
+      - name: "Container engine (macOS): week of the cached VM"
+        id: week
+        if: env.CONTAINERS == 'true' && runner.os == 'macOS'
+        run: echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+      - name: "Container engine (macOS): restore the VM"
+        id: vm
+        if: env.CONTAINERS == 'true' && runner.os == 'macOS'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.colima
+          key: kixit-colima-1-${{ runner.arch }}-${{ steps.week.outputs.week }}
+          restore-keys: kixit-colima-1-${{ runner.arch }}-
+      - name: "Container engine (macOS): start the VM in the background"
+        if: env.CONTAINERS == 'true' && runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          brew install --quiet qemu lima colima docker docker-compose
+          mkdir -p ~/.docker/cli-plugins
+          ln -sfn "$(brew --prefix)/opt/docker-compose/bin/docker-compose" ~/.docker/cli-plugins/docker-compose
+          # No hypervisor on these runners: Lima falls back to emulation (slow boot, fine after)
+          nohup colima start --arch aarch64 --vm-type qemu --cpu 3 --memory 6 --disk 30 \
+            > "$RUNNER_TEMP/colima.log" 2>&1 &
+          {
+            echo "DOCKER_HOST=unix://$HOME/.colima/default/docker.sock"
+            echo "TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock"
+            echo "TESTCONTAINERS_HOST_OVERRIDE=127.0.0.1"
+          } >> "$GITHUB_ENV"
+      - name: "Container engine (Windows): Linux Docker in WSL2"
+        id: wsl
+        if: env.CONTAINERS == 'true' && runner.os == 'Windows'
+        uses: Particular/setup-wsl-action@19b7628eaf38f79a6822e185735f61d99badcfa2 # v1.3.0
+      - name: "Container engine (Windows): reachable from Windows"
+        if: env.CONTAINERS == 'true' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Import-Module $Env:WSL_TOOLS_MODULE_PATH
+          # dockerd also listens on TCP; /d, /c… mirror /mnt/d… so compose's Windows paths resolve
+          Invoke-Wsl -CheckExitCode -Command "mkdir -p /etc/systemd/system/docker.service.d && printf '[Service]\nExecStart=\nExecStart=/usr/bin/dockerd -H unix:///var/run/docker.sock -H tcp://0.0.0.0:2375\n' > /etc/systemd/system/docker.service.d/tcp.conf && (systemctl daemon-reload && systemctl restart docker) || (pkill dockerd; sleep 2; nohup dockerd -H unix:///var/run/docker.sock -H tcp://0.0.0.0:2375 >/var/log/dockerd.log 2>&1 &); for d in /mnt/?; do l=/`${d#/mnt/}; mkdir -p `$l && mount --bind `$d `$l; done"
+          "DOCKER_HOST=tcp://$($Env:WSL_IP):2375" | Out-File -Append $Env:GITHUB_ENV
+          "COMPOSE_CONVERT_WINDOWS_PATHS=1" | Out-File -Append $Env:GITHUB_ENV
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-suffix: ${{ matrix.python }}
+          prune-cache: true
+          save-cache: ${{ github.event_name != 'pull_request' }}
+      - name: Use the lock file when there is one
+        run: if [ -f uv.lock ]; then echo UV_LOCKED=1 >> "$GITHUB_ENV"; fi
+
+      - name: Wait for the container engine
+        if: env.CONTAINERS == 'true'
+        timeout-minutes: 25
+        run: |
+          until docker info >/dev/null 2>&1; do
+            if [ "$RUNNER_OS" = macOS ] && ! pgrep -q colima; then cat "$RUNNER_TEMP/colima.log"; exit 1; fi
+            sleep 5
+          done
+          docker version --format 'Docker {{.Server.Version}} ({{.Server.Os}}/{{.Server.Arch}})'
+      - name: Start the compose file
+        if: inputs.compose-file != ''
+        env:
+          COMPOSE_FILE: ${{ inputs.compose-file }}
+        run: docker compose -f "$COMPOSE_FILE" up -d --wait
+      - name: Start the declared containers
+        if: inputs.services != ''
+        env:
+          SERVICES: ${{ inputs.services }}
+        run: |
+          uv run --no-project python - <<'EOF'
+          import json, os, subprocess, time
+          names = []
+          for name, spec in json.loads(os.environ["SERVICES"]).items():
+              cmd = ["docker", "run", "-d", "--name", name]
+              for port in spec.get("ports", []):
+                  cmd += ["-p", str(port)]
+              for key, value in spec.get("env", {}).items():
+                  cmd += ["-e", f"{key}={value}"]
+              cmd += [str(o) for o in spec.get("options", [])] + [spec["image"]]
+              subprocess.run(cmd, check=True)
+              names.append(name)
+          for name in names:  # wait for containers that declare a health check
+              for _ in range(120):
+                  state = subprocess.run(["docker", "inspect", "-f", "{{if .State.Health}}{{.State.Health.Status}}{{end}}", name],
+                                         capture_output=True, text=True, check=True).stdout.strip()
+                  if state in ("", "healthy"):
+                      break
+                  time.sleep(1)
+              else:
+                  raise SystemExit(f"::error::{name} never became healthy")
+          EOF
+      - name: Setup command
+        if: inputs.setup != ''
+        env:
+          SETUP: ${{ inputs.setup }}
+        run: bash -c "$SETUP"
+      - name: pytest
+        run: uv run --with pytest-github-actions-annotate-failures pytest
+
+      # Keep the VM with the images the tests pulled, so later runs skip the cold boot and pulls
+      - name: "Container engine (macOS): stop the VM to cache it"
+        if: >-
+          success() && env.CONTAINERS == 'true' && runner.os == 'macOS'
+          && steps.vm.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
+        run: colima stop
+      - name: "Container engine (macOS): cache the VM"
+        if: >-
+          success() && env.CONTAINERS == 'true' && runner.os == 'macOS'
+          && steps.vm.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.colima
+          key: kixit-colima-1-${{ runner.arch }}-${{ steps.week.outputs.week }}

@@ -1,0 +1,11 @@
+name: ci
+on: [push, workflow_dispatch]
+permissions: {}
+jobs:
+  checks:
+    uses: ./.github/workflows/python-checks.yml
+    permissions: {contents: read}
+    with:
+      compose-file: 'compose.yaml'
+      docker: true
+      services: '{"pg":{"image":"postgres:17","ports":["5432:5432"],"env":{"POSTGRES_PASSWORD":"pw"},"options":["--health-cmd","pg_isready -U postgres","--health-interval","2s","--health-retries","60"]}}'
