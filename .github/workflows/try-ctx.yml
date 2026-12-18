@@ -1,8 +1,0 @@
-name: try-ctx
-on:
-  push:
-    branches: [engine]
-    paths: [.github/workflows/try-ctx.yml]
-jobs:
-  call:
-    uses: ./.github/workflows/try-ctx-inner.yml

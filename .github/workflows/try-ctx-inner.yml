@@ -1,7 +1,0 @@
-name: try-ctx-inner
-on: workflow_call
-jobs:
-  show:
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo "RESULT repo=${{ job.workflow_repository }} sha=${{ job.workflow_sha }} file=${{ job.workflow_file_path }} caller-sha=${{ github.sha }}"

@@ -1,0 +1,56 @@
+name: Container engine
+description: >-
+  A Linux container engine on every runner, reached on localhost through DOCKER_HOST: the
+  runner's Docker on Linux, Docker in WSL2 on Windows, an emulated Colima VM on macOS.
+inputs:
+  phase:
+    description: "'start' (early, macOS boots in the background), 'wait' (before the tests), 'keep' (after them: cache the macOS VM)"
+    required: true
+runs:
+  using: composite
+  steps:
+    # macOS: no hypervisor on GitHub's Macs, so the VM is emulated (slow boot): reuse a cached one
+    - name: Restore the VM
+      id: vm
+      if: inputs.phase == 'start' && runner.os == 'macOS'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.colima
+        key: kixit-colima-1-${{ runner.arch }}-${{ github.run_id }}
+        restore-keys: kixit-colima-1-${{ runner.arch }}-
+    - name: Start the VM in the background
+      if: inputs.phase == 'start' && runner.os == 'macOS'
+      shell: bash
+      env:
+        RESTORED: ${{ steps.vm.outputs.cache-matched-key }}
+      run: bash "$GITHUB_ACTION_PATH/macos-start.sh"
+
+    # Windows: the WSL setup sometimes hangs or fails: one more try
+    - name: Docker in WSL2
+      id: wsl
+      if: inputs.phase == 'start' && runner.os == 'Windows'
+      continue-on-error: true
+      uses: Particular/setup-wsl-action@19b7628eaf38f79a6822e185735f61d99badcfa2 # v1.3.0
+    - name: Docker in WSL2, second try
+      if: inputs.phase == 'start' && runner.os == 'Windows' && steps.wsl.outcome == 'failure'
+      uses: Particular/setup-wsl-action@19b7628eaf38f79a6822e185735f61d99badcfa2 # v1.3.0
+    - name: Make it reachable from Windows
+      if: inputs.phase == 'start' && runner.os == 'Windows'
+      shell: pwsh
+      run: '& "$Env:GITHUB_ACTION_PATH/windows-start.ps1"'
+
+    - name: Wait for the engine
+      if: inputs.phase == 'wait'
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/wait.sh"
+
+    - name: Stop the VM to cache it
+      if: inputs.phase == 'keep' && runner.os == 'macOS' && env.KIXIT_VM_SAVE == 'true'
+      shell: bash
+      run: colima stop
+    - name: Cache the VM with the images the tests pulled
+      if: inputs.phase == 'keep' && runner.os == 'macOS' && env.KIXIT_VM_SAVE == 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.colima
+        key: ${{ env.KIXIT_VM_KEY }}
