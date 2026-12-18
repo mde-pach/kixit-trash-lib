@@ -26,23 +26,21 @@ jobs:
           "DOCKER_HOST=tcp://$($Env:WSL_IP):2375" | Out-File -Append $Env:GITHUB_ENV
           "TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/run/podman/podman.sock" | Out-File -Append $Env:GITHUB_ENV
       - run: docker version --format 'client {{.Client.Os}} -> server {{.Server.Os}} {{.Server.Version}}'
-      - name: "isolate: podman run inside WSL (no API, no Windows)"
+      - name: "isolate: anonymous volumes inside WSL"
         continue-on-error: true
         shell: pwsh
         run: |
           Import-Module $Env:WSL_TOOLS_MODULE_PATH
-          Invoke-Wsl -Command "podman run --rm docker.io/library/redis:7 redis-server --version; echo RESULT-in-wsl exit=`$?; podman run --rm --image-volume ignore docker.io/library/redis:7 redis-server --version; echo RESULT-in-wsl-ignore exit=`$?; grep -rn image_volume /usr/share/containers/containers.conf | head -3; runc --version | head -1; podman info --format '{{.Host.OCIRuntime.Name}}'"
-      - name: "isolate: docker run from Windows (image has a VOLUME)"
+          Invoke-Wsl -Command "podman info --format 'graph={{.Store.GraphRoot}} volumes={{.Store.VolumePath}} runtime={{.Host.OCIRuntime.Name}}'; podman run --rm --image-volume anonymous docker.io/library/redis:7 redis-server --version; echo RESULT anon-image-volume exit=`$?; podman volume create v1 >/dev/null; podman run --rm -v v1:/data docker.io/library/redis:7 ls -ld /data; echo RESULT named-volume exit=`$?; podman run --rm --runtime crun --image-volume anonymous docker.io/library/redis:7 redis-server --version; echo RESULT anon-crun exit=`$?"
+      - name: "isolate: docker run from Windows"
         continue-on-error: true
         run: docker run --rm redis:7 redis-server --version && echo "RESULT win-run OK"
-      - name: "workaround: image volumes off, crun runtime"
+      - name: service log
+        if: always()
         shell: pwsh
         run: |
           Import-Module $Env:WSL_TOOLS_MODULE_PATH
-          Invoke-Wsl -Command "mkdir -p /etc/containers/containers.conf.d; printf '[containers]\nimage_volume_mode = \`"tmpfs\`"\n' > /etc/containers/containers.conf.d/99-kixit.conf; cat /etc/containers/containers.conf.d/99-kixit.conf; pkill -f 'podman system service'; sleep 1; (nohup podman system service --time=0 tcp://0.0.0.0:2375 >/var/log/podman.log 2>&1 &); (nohup podman system service --time=0 unix:///run/podman/podman.sock >/var/log/podman-sock.log 2>&1 &); sleep 3; podman run --rm docker.io/library/redis:7 redis-server --version; echo RESULT-tmpfs exit=`$?"
-      - name: "after workaround: docker run from Windows"
-        continue-on-error: true
-        run: docker run --rm redis:7 redis-server --version && echo "RESULT win-run-after OK"
+          Invoke-Wsl -Command "tail -30 /var/log/podman.log; which crun runc"
       - run: docker compose -f compose.yaml up -d --wait
       - name: declared container
         run: docker run -d --name pg -p 5432:5432 -e POSTGRES_PASSWORD=pw postgres:17 && sleep 8
