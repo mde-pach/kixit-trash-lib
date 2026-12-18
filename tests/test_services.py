@@ -1,8 +1,10 @@
 """Each way of getting a service, used from the OS the library runs on."""
 
+import sys
 from pathlib import Path
 
 import pg8000.native
+import pytest
 import redis
 import sqlalchemy
 from testcontainers.postgres import PostgresContainer
@@ -38,6 +40,11 @@ def test_testcontainers() -> None:
         assert db.execute(sqlalchemy.text("select 1")).scalar() == 1
 
 
+@pytest.mark.xfail(
+    sys.platform == "win32",
+    strict=True,
+    reason="the Linux engine in WSL rejects the D:\\ path the Docker SDK sends",
+)
 def test_testcontainers_bind_mount() -> None:
     init = Path(__file__).parent.parent / "db" / "init.sql"
     pg = PostgresContainer("postgres:17").with_volume_mapping(

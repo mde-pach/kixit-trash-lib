@@ -135,9 +135,16 @@ jobs:
             echo "TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock"
             echo "TESTCONTAINERS_HOST_OVERRIDE=127.0.0.1"
           } >> "$GITHUB_ENV"
+      # The WSL setup usually takes 40-100 s but now and then hangs: cut it off and try once more
       - name: "Container engine (Windows): Linux Docker in WSL2"
         id: wsl
         if: env.CONTAINERS == 'true' && runner.os == 'Windows'
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: Particular/setup-wsl-action@19b7628eaf38f79a6822e185735f61d99badcfa2 # v1.3.0
+      - name: "Container engine (Windows): Linux Docker in WSL2, second try"
+        if: env.CONTAINERS == 'true' && runner.os == 'Windows' && steps.wsl.outcome == 'failure'
+        timeout-minutes: 5
         uses: Particular/setup-wsl-action@19b7628eaf38f79a6822e185735f61d99badcfa2 # v1.3.0
       - name: "Container engine (Windows): reachable from Windows"
         if: env.CONTAINERS == 'true' && runner.os == 'Windows'
@@ -164,10 +171,12 @@ jobs:
         if: env.CONTAINERS == 'true'
         timeout-minutes: 25
         run: |
-          until docker info >/dev/null 2>&1; do
-            if [ "$RUNNER_OS" = macOS ] && ! pgrep -q colima; then cat "$RUNNER_TEMP/colima.log"; exit 1; fi
-            sleep 5
-          done
+          if [ "$RUNNER_OS" = macOS ]; then
+            # Docker answers before Colima is done; it restarts Docker at the end, so wait for Colima
+            while pgrep -qf "colima start"; do sleep 5; done
+            colima status || { cat "$RUNNER_TEMP/colima.log"; exit 1; }
+          fi
+          until docker info >/dev/null 2>&1; do sleep 5; done
           docker version --format 'Docker {{.Server.Version}} ({{.Server.Os}}/{{.Server.Arch}})'
       - name: Start the compose file
         if: inputs.compose-file != ''
