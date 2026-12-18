@@ -1,5 +1,7 @@
 name: ci
-on: [push, workflow_dispatch]
+on:
+  push:
+    paths-ignore: ['.github/workflows/try-*.yml']
 permissions: {}
 jobs:
   checks:

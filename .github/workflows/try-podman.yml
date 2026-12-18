@@ -1,0 +1,33 @@
+name: try-podman
+# Windows: Podman's Docker-compatible API inside WSL, flagged as a WSL machine so it turns
+# Windows paths (D:\a\...) into WSL ones (/mnt/d/a/...) for every client.
+on:
+  push:
+    branches: [engine]
+    paths: [.github/workflows/try-podman.yml]
+permissions: {contents: read}
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - id: wsl
+        uses: Particular/setup-wsl-action@19b7628eaf38f79a6822e185735f61d99badcfa2 # v1.3.0
+      - name: podman service in WSL, flagged as a WSL machine
+        shell: pwsh
+        run: |
+          Import-Module $Env:WSL_TOOLS_MODULE_PATH
+          $t = Get-Date
+          Invoke-Wsl -CheckExitCode -Command "(systemctl stop docker docker.socket 2>/dev/null || pkill dockerd); export DEBIAN_FRONTEND=noninteractive; apt-get -qq update && apt-get -qq install -y podman >/dev/null && podman --version && echo wsl > /etc/containers/podman-machine && cp /etc/containers/podman-machine /etc/podman-machine && printf 'unqualified-search-registries = [\`"docker.io\`"]\n' > /etc/containers/registries.conf.d/99-docker.conf && mkdir -p /run/podman && (nohup podman system service --time=0 tcp://0.0.0.0:2375 >/var/log/podman.log 2>&1 &) && (nohup podman system service --time=0 unix:///run/podman/podman.sock >/var/log/podman-sock.log 2>&1 &) && sleep 3 && podman info --format '{{.Host.Os}} {{.Version.Version}}'"
+          "RESULT podman setup $([int]((Get-Date)-$t).TotalSeconds)s"
+          "DOCKER_HOST=tcp://$($Env:WSL_IP):2375" | Out-File -Append $Env:GITHUB_ENV
+          "TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/run/podman/podman.sock" | Out-File -Append $Env:GITHUB_ENV
+      - run: docker version --format 'client {{.Client.Os}} -> server {{.Server.Os}} {{.Server.Version}}'
+      - run: docker compose -f compose.yaml up -d --wait
+      - name: declared container
+        run: docker run -d --name pg -p 5432:5432 -e POSTGRES_PASSWORD=pw postgres:17 && sleep 8
+      - name: pytest
+        run: uv run pytest -v -p no:cacheprovider
