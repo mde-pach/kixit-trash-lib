@@ -26,15 +26,23 @@ jobs:
           "DOCKER_HOST=tcp://$($Env:WSL_IP):2375" | Out-File -Append $Env:GITHUB_ENV
           "TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/run/podman/podman.sock" | Out-File -Append $Env:GITHUB_ENV
       - run: docker version --format 'client {{.Client.Os}} -> server {{.Server.Os}} {{.Server.Version}}'
-      - name: "isolate: anonymous volumes inside WSL"
+      - name: "bisect A: docker CLI inside WSL -> podman API, marker on"
         continue-on-error: true
         shell: pwsh
         run: |
           Import-Module $Env:WSL_TOOLS_MODULE_PATH
-          Invoke-Wsl -Command "podman info --format 'graph={{.Store.GraphRoot}} volumes={{.Store.VolumePath}} runtime={{.Host.OCIRuntime.Name}}'; podman run --rm --image-volume anonymous docker.io/library/redis:7 redis-server --version; echo RESULT anon-image-volume exit=`$?; podman volume create v1 >/dev/null; podman run --rm -v v1:/data docker.io/library/redis:7 ls -ld /data; echo RESULT named-volume exit=`$?; podman run --rm --runtime crun --image-volume anonymous docker.io/library/redis:7 redis-server --version; echo RESULT anon-crun exit=`$?"
-      - name: "isolate: docker run from Windows"
+          Invoke-Wsl -Command "DOCKER_HOST=unix:///run/podman/podman.sock docker run --rm redis:7 redis-server --version; echo RESULT A-wsl-cli-marker exit=`$?"
+      - name: "bisect B: Windows client, marker on"
         continue-on-error: true
-        run: docker run --rm redis:7 redis-server --version && echo "RESULT win-run OK"
+        run: docker run --rm redis:7 redis-server --version && echo "RESULT B-win-marker OK"
+      - name: "bisect C: marker off, restart the service"
+        shell: pwsh
+        run: |
+          Import-Module $Env:WSL_TOOLS_MODULE_PATH
+          Invoke-Wsl -Command "rm -f /etc/containers/podman-machine /etc/podman-machine; pkill -f 'podman system service'; sleep 1; (nohup podman system service --time=0 tcp://0.0.0.0:2375 >/var/log/podman.log 2>&1 &); (nohup podman system service --time=0 unix:///run/podman/podman.sock >/var/log/podman-sock.log 2>&1 &); sleep 3; DOCKER_HOST=unix:///run/podman/podman.sock docker run --rm redis:7 redis-server --version; echo RESULT C-wsl-cli-nomarker exit=`$?"
+      - name: "bisect D: Windows client, marker off"
+        continue-on-error: true
+        run: docker run --rm redis:7 redis-server --version && echo "RESULT D-win-nomarker OK"
       - name: service log
         if: always()
         shell: pwsh
