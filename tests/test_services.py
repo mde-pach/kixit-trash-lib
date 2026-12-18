@@ -1,5 +1,7 @@
 """Each way of getting a service, used from the OS the library runs on."""
 
+from pathlib import Path
+
 import pg8000.native
 import redis
 import sqlalchemy
@@ -34,3 +36,15 @@ def test_testcontainers() -> None:
         sqlalchemy.create_engine(pg.get_connection_url()).connect() as db,
     ):
         assert db.execute(sqlalchemy.text("select 1")).scalar() == 1
+
+
+def test_testcontainers_bind_mount() -> None:
+    init = Path(__file__).parent.parent / "db" / "init.sql"
+    pg = PostgresContainer("postgres:17").with_volume_mapping(
+        str(init.resolve()), "/docker-entrypoint-initdb.d/init.sql", "ro"
+    )
+    with pg, sqlalchemy.create_engine(pg.get_connection_url()).connect() as db:
+        assert (
+            db.execute(sqlalchemy.text("select v from seeded")).scalar()
+            == "from-the-repo"
+        )
