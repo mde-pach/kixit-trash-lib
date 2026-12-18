@@ -15,6 +15,7 @@ jobs:
         with: {persist-credentials: false}
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - id: wsl
+        timeout-minutes: 5
         uses: Particular/setup-wsl-action@19b7628eaf38f79a6822e185735f61d99badcfa2 # v1.3.0
       - name: podman service in WSL, flagged as a WSL machine
         shell: pwsh
