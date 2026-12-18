@@ -47,7 +47,7 @@ runs:
     - name: Stop the VM to cache it
       if: inputs.phase == 'keep' && runner.os == 'macOS' && env.KIXIT_VM_SAVE == 'true'
       shell: bash
-      run: colima stop
+      run: bash "$GITHUB_ACTION_PATH/clean.sh" && colima stop
     - name: Cache the VM with the images the tests pulled
       if: inputs.phase == 'keep' && runner.os == 'macOS' && env.KIXIT_VM_SAVE == 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

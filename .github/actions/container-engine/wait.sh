@@ -9,6 +9,7 @@ fi
 for _ in $(seq 120); do
   if docker info >/dev/null 2>&1; then
     docker version --format 'Docker {{.Server.Version}} ({{.Server.Os}}/{{.Server.Arch}})'
+    if [ "$RUNNER_OS" = macOS ]; then bash "$(dirname "$0")/clean.sh"; fi
     exit 0
   fi
   sleep 5
