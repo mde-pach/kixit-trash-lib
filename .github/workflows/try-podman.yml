@@ -22,28 +22,20 @@ jobs:
         run: |
           Import-Module $Env:WSL_TOOLS_MODULE_PATH
           $t = Get-Date
-          Invoke-Wsl -CheckExitCode -Command "(systemctl stop docker docker.socket 2>/dev/null || pkill dockerd); export DEBIAN_FRONTEND=noninteractive; apt-get -qq update && apt-get -qq install -y podman >/dev/null && podman --version && echo wsl > /etc/containers/podman-machine && cp /etc/containers/podman-machine /etc/podman-machine && printf 'unqualified-search-registries = [\`"docker.io\`"]\n' > /etc/containers/registries.conf.d/99-docker.conf && mkdir -p /run/podman && (nohup podman system service --time=0 tcp://0.0.0.0:2375 >/var/log/podman.log 2>&1 &) && (nohup podman system service --time=0 unix:///run/podman/podman.sock >/var/log/podman-sock.log 2>&1 &) && sleep 3 && podman info --format '{{.Host.Arch}} {{.Host.Distribution.Distribution}}'"
+          Invoke-Wsl -CheckExitCode -Command "(systemctl stop docker docker.socket 2>/dev/null || pkill dockerd); export DEBIAN_FRONTEND=noninteractive; apt-get -qq update && apt-get -qq install -y podman crun >/dev/null && mkdir -p /etc/containers/containers.conf.d && printf '[engine]\nruntime = \`"crun\`"\n' > /etc/containers/containers.conf.d/99-kixit.conf && podman --version && crun --version | head -1 && echo wsl > /etc/containers/podman-machine && cp /etc/containers/podman-machine /etc/podman-machine && printf 'unqualified-search-registries = [\`"docker.io\`"]\n' > /etc/containers/registries.conf.d/99-docker.conf && mkdir -p /run/podman && (nohup podman system service --time=0 tcp://0.0.0.0:2375 >/var/log/podman.log 2>&1 &) && (nohup podman system service --time=0 unix:///run/podman/podman.sock >/var/log/podman-sock.log 2>&1 &) && sleep 3 && podman info --format '{{.Host.Arch}} {{.Host.Distribution.Distribution}}'"
           "RESULT podman setup $([int]((Get-Date)-$t).TotalSeconds)s"
           "DOCKER_HOST=tcp://$($Env:WSL_IP):2375" | Out-File -Append $Env:GITHUB_ENV
           "TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/run/podman/podman.sock" | Out-File -Append $Env:GITHUB_ENV
       - run: docker version --format 'client {{.Client.Os}} -> server {{.Server.Os}} {{.Server.Version}}'
-      - name: "bisect A: docker CLI inside WSL -> podman API, marker on"
+      - name: "crun: docker CLI inside WSL -> podman API, marker on"
         continue-on-error: true
         shell: pwsh
         run: |
           Import-Module $Env:WSL_TOOLS_MODULE_PATH
-          Invoke-Wsl -Command "DOCKER_HOST=unix:///run/podman/podman.sock docker run --rm redis:7 redis-server --version; echo RESULT A-wsl-cli-marker exit=`$?"
-      - name: "bisect B: Windows client, marker on"
+          Invoke-Wsl -Command "podman info --format 'runtime={{.Host.OCIRuntime.Name}}'; DOCKER_HOST=unix:///run/podman/podman.sock docker run --rm redis:7 redis-server --version; echo RESULT crun-wsl-cli exit=`$?"
+      - name: "crun: Windows client"
         continue-on-error: true
-        run: docker run --rm redis:7 redis-server --version && echo "RESULT B-win-marker OK"
-      - name: "bisect C: marker off, restart the service"
-        shell: pwsh
-        run: |
-          Import-Module $Env:WSL_TOOLS_MODULE_PATH
-          Invoke-Wsl -Command "rm -f /etc/containers/podman-machine /etc/podman-machine; pkill -f 'podman system service'; sleep 1; (nohup podman system service --time=0 tcp://0.0.0.0:2375 >/var/log/podman.log 2>&1 &); (nohup podman system service --time=0 unix:///run/podman/podman.sock >/var/log/podman-sock.log 2>&1 &); sleep 3; DOCKER_HOST=unix:///run/podman/podman.sock docker run --rm redis:7 redis-server --version; echo RESULT C-wsl-cli-nomarker exit=`$?"
-      - name: "bisect D: Windows client, marker off"
-        continue-on-error: true
-        run: docker run --rm redis:7 redis-server --version && echo "RESULT D-win-nomarker OK"
+        run: docker run --rm redis:7 redis-server --version && echo "RESULT crun-win OK"
       - name: service log
         if: always()
         shell: pwsh
