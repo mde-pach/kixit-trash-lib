@@ -24,10 +24,6 @@ on:
         description: command run before the tests
         type: string
         default: ""
-      tests-without-services:
-        description: command run instead of pytest on macOS and Windows, where no services are started ('' runs pytest)
-        type: string
-        default: ""
 
 permissions: {}
 
@@ -106,7 +102,7 @@ jobs:
       run: {shell: bash}
     env:
       UV_PYTHON: ${{ matrix.python }}
-      # services run on Linux runners only; other runners run the owner's tests-without-services
+      # services start on Linux runners only; every runner runs the same pytest
       SERVICES: ${{ matrix.os == 'linux' && (inputs.compose-file != '' || inputs.services != '') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -140,10 +136,4 @@ jobs:
           SETUP: ${{ inputs.setup }}
         run: bash -c "$SETUP"
       - name: pytest
-        if: matrix.os == 'linux' || inputs.tests-without-services == ''
         run: uv run --with pytest-github-actions-annotate-failures pytest
-      - name: Tests without services
-        if: matrix.os != 'linux' && inputs.tests-without-services != ''
-        env:
-          TESTS: ${{ inputs.tests-without-services }}
-        run: bash -c "$TESTS"

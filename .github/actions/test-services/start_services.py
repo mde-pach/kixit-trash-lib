@@ -27,7 +27,13 @@ def start(name: str, spec: Service) -> None:
 def wait_healthy(name: str) -> None:
     for _ in range(120):
         state = subprocess.run(
-            ["docker", "inspect", "-f", "{{if .State.Health}}{{.State.Health.Status}}{{end}}", name],
+            [
+                "docker",
+                "inspect",
+                "-f",
+                "{{if .State.Health}}{{.State.Health.Status}}{{end}}",
+                name,
+            ],
             capture_output=True,
             text=True,
             check=True,
