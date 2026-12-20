@@ -10,4 +10,5 @@ jobs:
     with:
       compose-file: 'compose.yaml'
       docker: true
+      tests-without-services: 'uv run pytest -m "not docker"'
       services: '{"pg":{"image":"postgres:17","ports":["5432:5432"],"env":{"POSTGRES_PASSWORD":"pw"},"options":["--health-cmd","pg_isready -U postgres","--health-interval","2s","--health-retries","60"]}}'

@@ -13,15 +13,19 @@ on:
         type: string
         default: ""
       docker:
-        description: "'true' when the tests start containers themselves (Testcontainers)"
-        type: string
-        default: ""
+        description: the tests start containers themselves (Testcontainers); Linux runners have Docker already
+        type: boolean
+        default: false
       services:
         description: 'JSON {name: {image, ports, env, options}} of containers started before the tests'
         type: string
         default: ""
       setup:
         description: command run before the tests
+        type: string
+        default: ""
+      tests-without-services:
+        description: command run instead of pytest on macOS and Windows, where no services are started ('' runs pytest)
         type: string
         default: ""
 
@@ -96,30 +100,26 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 30
     permissions: {contents: read}
     defaults:
       run: {shell: bash}
     env:
       UV_PYTHON: ${{ matrix.python }}
-      CONTAINERS: ${{ inputs.compose-file != '' || inputs.services != '' || inputs.docker != '' }}
+      # services run on Linux runners only; other runners run the owner's tests-without-services
+      SERVICES: ${{ matrix.os == 'linux' && (inputs.compose-file != '' || inputs.services != '') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
       # kixit's own actions, at the commit this workflow was called at
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: env.CONTAINERS == 'true'
+        if: env.SERVICES == 'true'
         with:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .kixit
           sparse-checkout: .github/actions
           persist-credentials: false
-      - name: Start the container engine
-        if: env.CONTAINERS == 'true'
-        uses: ./.kixit/.github/actions/container-engine
-        with: {phase: start}
-
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
@@ -128,13 +128,8 @@ jobs:
           save-cache: ${{ github.event_name != 'pull_request' }}
       - name: Use the lock file when there is one
         run: if [ -f uv.lock ]; then echo UV_LOCKED=1 >> "$GITHUB_ENV"; fi
-
-      - name: Wait for the container engine
-        if: env.CONTAINERS == 'true'
-        uses: ./.kixit/.github/actions/container-engine
-        with: {phase: wait}
       - name: Start the services
-        if: env.CONTAINERS == 'true'
+        if: env.SERVICES == 'true'
         uses: ./.kixit/.github/actions/test-services
         with:
           compose-file: ${{ inputs.compose-file }}
@@ -145,8 +140,10 @@ jobs:
           SETUP: ${{ inputs.setup }}
         run: bash -c "$SETUP"
       - name: pytest
+        if: matrix.os == 'linux' || inputs.tests-without-services == ''
         run: uv run --with pytest-github-actions-annotate-failures pytest
-      - name: Keep the container engine for later runs
-        if: success() && env.CONTAINERS == 'true'
-        uses: ./.kixit/.github/actions/container-engine
-        with: {phase: keep}
+      - name: Tests without services
+        if: matrix.os != 'linux' && inputs.tests-without-services != ''
+        env:
+          TESTS: ${{ inputs.tests-without-services }}
+        run: bash -c "$TESTS"
