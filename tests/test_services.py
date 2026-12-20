@@ -1,53 +1,35 @@
-"""Each way of getting a service, used from the OS the library runs on."""
-
-from pathlib import Path
+"""Each way of getting a service. The tests carry no mark: they inherit it from the fixtures."""
 
 import pg8000.native
-import pytest
 import redis
 import sqlalchemy
 from testcontainers.postgres import PostgresContainer
 
 import svclib
 
-# these need the services, which run on Linux runners only
-pytestmark = pytest.mark.docker
+
+def test_declared_service(declared_pg: pg8000.native.Connection) -> None:
+    assert declared_pg.run("select 1") == [[1]]
 
 
-def test_declared_service() -> None:
-    db = pg8000.native.Connection(
-        "postgres", password="pw", host="localhost", port=5432
-    )
-    assert db.run("select 1") == [[1]]
-
-
-def test_compose_service() -> None:
-    cache = redis.Redis(port=6379)
+def test_compose_service(cache: redis.Redis) -> None:
     cache.set("os", svclib.platform())
     assert cache.get("os") == svclib.platform().encode()
 
 
-def test_compose_bind_mount() -> None:
-    db = pg8000.native.Connection(
-        "postgres", password="pw", host="localhost", port=5433
-    )
-    assert db.run("select v from seeded") == [["from-the-repo"]]
+def test_compose_bind_mount(compose_pg: pg8000.native.Connection) -> None:
+    assert compose_pg.run("select v from seeded") == [["from-the-repo"]]
 
 
-def test_testcontainers() -> None:
-    with (
-        PostgresContainer("postgres:17") as pg,
-        sqlalchemy.create_engine(pg.get_connection_url()).connect() as db,
-    ):
+def test_testcontainers(pg_container: PostgresContainer) -> None:
+    with sqlalchemy.create_engine(pg_container.get_connection_url()).connect() as db:
         assert db.execute(sqlalchemy.text("select 1")).scalar() == 1
 
 
-def test_testcontainers_bind_mount() -> None:
-    init = Path(__file__).parent.parent / "db" / "init.sql"
-    pg = PostgresContainer("postgres:17").with_volume_mapping(
-        str(init.resolve()), "/docker-entrypoint-initdb.d/init.sql", "ro"
-    )
-    with pg, sqlalchemy.create_engine(pg.get_connection_url()).connect() as db:
+def test_testcontainers_bind_mount(seeded_container: PostgresContainer) -> None:
+    with sqlalchemy.create_engine(
+        seeded_container.get_connection_url()
+    ).connect() as db:
         assert (
             db.execute(sqlalchemy.text("select v from seeded")).scalar()
             == "from-the-repo"

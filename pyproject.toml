@@ -10,7 +10,7 @@ classifiers = [
 dependencies = []
 
 [dependency-groups]
-dev = ["pytest>=8", "pg8000>=1.31", "redis>=5", "testcontainers[postgres]>=4.8", "psycopg2-binary>=2.9", "sqlalchemy>=2"]
+dev = ["pytest>=8", "pg8000>=1.31", "redis>=5", "testcontainers[postgres]>=4.8", "psycopg2-binary>=2.9", "sqlalchemy>=2", "pytest-fixturised-marker @ git+https://github.com/mde-pach/pytest-fixturised-marker"]
 
 [build-system]
 requires = ["uv_build>=0.9,<0.12"]
@@ -18,4 +18,3 @@ build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 addopts = ["--strict-markers"]
-markers = ["docker: needs the test services (Linux runners only)"]

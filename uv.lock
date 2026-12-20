@@ -274,6 +274,14 @@ wheels = [
 ]
 
 [[package]]
+name = "pytest-fixturised-marker"
+version = "0.1.0"
+source = { git = "https://github.com/mde-pach/pytest-fixturised-marker#e038b3dff68f0d6303780ea94990a62a29456d60" }
+dependencies = [
+    { name = "pytest" },
+]
+
+[[package]]
 name = "python-dateutil"
 version = "4.0.0"
 source = { registry = "https://pypi.org/simple" }
@@ -418,6 +426,7 @@ dev = [
     { name = "pg8000" },
     { name = "psycopg2-binary" },
     { name = "pytest" },
+    { name = "pytest-fixturised-marker" },
     { name = "redis" },
     { name = "sqlalchemy" },
     { name = "testcontainers" },
@@ -430,6 +439,7 @@ dev = [
     { name = "pg8000", specifier = ">=1.31" },
     { name = "psycopg2-binary", specifier = ">=2.9" },
     { name = "pytest", specifier = ">=8" },
+    { name = "pytest-fixturised-marker", git = "https://github.com/mde-pach/pytest-fixturised-marker" },
     { name = "redis", specifier = ">=5" },
     { name = "sqlalchemy", specifier = ">=2" },
     { name = "testcontainers", extras = ["postgres"], specifier = ">=4.8" },
